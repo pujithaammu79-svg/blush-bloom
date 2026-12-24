@@ -8,7 +8,7 @@ import {
   handleAdminSetup,
   handleAdminStatus,
   handleAdminVerify,
-} from './api/_adminAuth';
+} from './api/_adminAuth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

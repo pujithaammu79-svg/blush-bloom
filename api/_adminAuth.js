@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const COOKIE_NAME = 'bb_admin_session';
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
@@ -7,28 +6,21 @@ const MAX_BODY_BYTES = 64 * 1024;
 const MAX_ATTEMPTS = 12;
 const WINDOW_MS = 5 * 60 * 1000;
 
-export interface AdminRequest extends IncomingMessage {
-  body?: unknown;
-  ip?: string;
-}
-
-interface PasswordRecord {
-  salt: string;
-  hash: string;
-}
-
 // Fallback in-memory secret only when neither ADMIN_SESSION_SECRET nor ADMIN_PORTAL_PASSWORD is set.
 const ephemeralSecret = crypto.randomBytes(32).toString('hex');
 
 // One-time claimed fallback hash (scrypt) when ADMIN_PORTAL_PASSWORD is not configured yet.
-let claimedPasswordRecord: PasswordRecord | null = null;
+/** @type {{ salt: string; hash: string } | null} */
+let claimedPasswordRecord = null;
 
 // Cached hash of ADMIN_PORTAL_PASSWORD to avoid redundant scrypt derivations per request.
-let cachedEnvHash: { source: string; record: PasswordRecord } | null = null;
+/** @type {{ source: string; record: { salt: string; hash: string } } | null} */
+let cachedEnvHash = null;
 
-const attemptBuckets = new Map<string, { count: number; resetAt: number }>();
+/** @type {Map<string, { count: number; resetAt: number }>} */
+const attemptBuckets = new Map();
 
-export function getEnvPasscode(): string {
+export function getEnvPasscode() {
   const raw = (process.env.ADMIN_PORTAL_PASSWORD || '').trim();
   if (
     raw.length >= 2 &&
@@ -39,7 +31,7 @@ export function getEnvPasscode(): string {
   return raw;
 }
 
-function getSessionSecret(): string {
+function getSessionSecret() {
   const explicit = (process.env.ADMIN_SESSION_SECRET || '').trim();
   if (explicit.length >= 16) return explicit;
 
@@ -56,27 +48,41 @@ function getSessionSecret(): string {
   return ephemeralSecret;
 }
 
-export function hashPassword(password: string, saltHex?: string): PasswordRecord {
+/**
+ * @param {string} password
+ * @param {string} [saltHex]
+ * @returns {{ salt: string; hash: string }}
+ */
+export function hashPassword(password, saltHex) {
   const salt = saltHex || crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return { salt, hash: derived };
 }
 
-function getEnvPasswordRecord(envPass: string): PasswordRecord {
+/**
+ * @param {string} envPass
+ * @returns {{ salt: string; hash: string }}
+ */
+function getEnvPasswordRecord(envPass) {
   if (!cachedEnvHash || cachedEnvHash.source !== envPass) {
     cachedEnvHash = { source: envPass, record: hashPassword(envPass) };
   }
   return cachedEnvHash.record;
 }
 
-export function verifyPasswordAgainstRecord(password: string, record: PasswordRecord): boolean {
+/**
+ * @param {string} password
+ * @param {{ salt: string; hash: string }} record
+ * @returns {boolean}
+ */
+export function verifyPasswordAgainstRecord(password, record) {
   const candidate = crypto.scryptSync(password, record.salt, 64);
   const expected = Buffer.from(record.hash, 'hex');
   if (candidate.length !== expected.length) return false;
   return crypto.timingSafeEqual(candidate, expected);
 }
 
-export function signSessionToken(): string {
+export function signSessionToken() {
   const payload = Buffer.from(JSON.stringify({ v: 1, iat: Date.now() })).toString('base64url');
   const sig = crypto
     .createHmac('sha256', getSessionSecret())
@@ -85,7 +91,11 @@ export function signSessionToken(): string {
   return `${payload}.${sig}`;
 }
 
-export function verifySessionToken(token: string | undefined): boolean {
+/**
+ * @param {string | undefined} token
+ * @returns {boolean}
+ */
+export function verifySessionToken(token) {
   if (!token) return false;
   const parts = token.split('.');
   if (parts.length !== 2) return false;
@@ -101,7 +111,12 @@ export function verifySessionToken(token: string | undefined): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-export function readCookie(req: IncomingMessage, name: string): string | undefined {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @param {string} name
+ * @returns {string | undefined}
+ */
+export function readCookie(req, name) {
   const header = req.headers.cookie;
   if (!header) return undefined;
   const pairs = header.split(';');
@@ -120,18 +135,27 @@ export function readCookie(req: IncomingMessage, name: string): string | undefin
   return undefined;
 }
 
-function isSecureRequest(req: IncomingMessage): boolean {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {boolean}
+ */
+function isSecureRequest(req) {
   const forwardedProto = req.headers['x-forwarded-proto'];
   const proto = Array.isArray(forwardedProto)
     ? forwardedProto[0]
     : forwardedProto?.split(',')[0]?.trim();
   if (proto === 'https') return true;
   if (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') return true;
-  const encrypted = (req.socket as { encrypted?: boolean } | undefined)?.encrypted;
+  const encrypted = /** @type {{ encrypted?: boolean } | undefined} */ (req.socket)?.encrypted;
   return Boolean(encrypted);
 }
 
-export function setSessionCookie(req: IncomingMessage, res: ServerResponse, token: string): void {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {string} token
+ */
+export function setSessionCookie(req, res, token) {
   const securityFlags = isSecureRequest(req) ? 'Secure; SameSite=None; Partitioned' : 'SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
@@ -139,7 +163,11 @@ export function setSessionCookie(req: IncomingMessage, res: ServerResponse, toke
   );
 }
 
-export function clearSessionCookie(req: IncomingMessage, res: ServerResponse): void {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ */
+export function clearSessionCookie(req, res) {
   const securityFlags = isSecureRequest(req) ? 'Secure; SameSite=None; Partitioned' : 'SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
@@ -147,7 +175,11 @@ export function clearSessionCookie(req: IncomingMessage, res: ServerResponse): v
   );
 }
 
-export function isSameOriginOrCustomHeader(req: IncomingMessage): boolean {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {boolean}
+ */
+export function isSameOriginOrCustomHeader(req) {
   if (req.headers['x-requested-with'] === 'fetch') return true;
   const origin = req.headers.origin;
   if (!origin) return false;
@@ -164,13 +196,21 @@ export function isSameOriginOrCustomHeader(req: IncomingMessage): boolean {
   }
 }
 
-export function getClientKey(req: AdminRequest): string {
+/**
+ * @param {import('node:http').IncomingMessage & { ip?: string }} req
+ * @returns {string}
+ */
+export function getClientKey(req) {
   const forwarded = req.headers['x-forwarded-for'];
   const firstHop = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
   return firstHop || req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
-export function checkRateLimit(key: string): boolean {
+/**
+ * @param {string} key
+ * @returns {boolean}
+ */
+export function checkRateLimit(key) {
   const now = Date.now();
   const bucket = attemptBuckets.get(key);
   if (!bucket || now > bucket.resetAt) {
@@ -182,33 +222,45 @@ export function checkRateLimit(key: string): boolean {
   return true;
 }
 
-export function clearRateLimit(key: string): void {
+/**
+ * @param {string} key
+ */
+export function clearRateLimit(key) {
   attemptBuckets.delete(key);
 }
 
-export function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
+/**
+ * @param {import('node:http').ServerResponse} res
+ * @param {number} statusCode
+ * @param {unknown} payload
+ */
+export function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(payload));
 }
 
-export async function readJsonBody(req: AdminRequest): Promise<Record<string, unknown>> {
+/**
+ * @param {import('node:http').IncomingMessage & { body?: unknown }} req
+ * @returns {Promise<Record<string, unknown>>}
+ */
+export async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-    return req.body as Record<string, unknown>;
+    return /** @type {Record<string, unknown>} */ (req.body);
   }
   if (typeof req.body === 'string' && req.body.trim()) {
     try {
-      const parsed: unknown = JSON.parse(req.body);
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+      const parsed = JSON.parse(req.body);
+      return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
       return {};
     }
   }
   if (Buffer.isBuffer(req.body)) {
     try {
-      const parsed: unknown = JSON.parse(req.body.toString('utf8'));
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+      const parsed = JSON.parse(req.body.toString('utf8'));
+      return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
       return {};
     }
@@ -219,17 +271,19 @@ export async function readJsonBody(req: AdminRequest): Promise<Record<string, un
   }
 
   return await new Promise((resolve) => {
-    const chunks: Buffer[] = [];
+    /** @type {Buffer[]} */
+    const chunks = [];
     let total = 0;
     let settled = false;
 
-    const finish = (value: Record<string, unknown>) => {
+    /** @param {Record<string, unknown>} value */
+    const finish = (value) => {
       if (settled) return;
       settled = true;
       resolve(value);
     };
 
-    req.on('data', (chunk: Buffer | string) => {
+    req.on('data', (chunk) => {
       const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
       total += buf.length;
       if (total > MAX_BODY_BYTES) {
@@ -245,8 +299,8 @@ export async function readJsonBody(req: AdminRequest): Promise<Record<string, un
         return;
       }
       try {
-        const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        finish(parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {});
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        finish(parsed && typeof parsed === 'object' ? parsed : {});
       } catch {
         finish({});
       }
@@ -256,12 +310,17 @@ export async function readJsonBody(req: AdminRequest): Promise<Record<string, un
   });
 }
 
-export function getAdminGateMode(): 'env' | 'claimed' | 'unset' {
+/** @returns {'env' | 'claimed' | 'unset'} */
+export function getAdminGateMode() {
   if (getEnvPasscode().length > 0) return 'env';
   return claimedPasswordRecord ? 'claimed' : 'unset';
 }
 
-export function handleAdminStatus(req: AdminRequest, res: ServerResponse): void {
+/**
+ * @param {import('node:http').IncomingMessage & { body?: unknown; ip?: string }} req
+ * @param {import('node:http').ServerResponse} res
+ */
+export function handleAdminStatus(req, res) {
   const mode = getAdminGateMode();
   const token = readCookie(req, COOKIE_NAME);
   const unlocked = verifySessionToken(token);
@@ -272,7 +331,11 @@ export function handleAdminStatus(req: AdminRequest, res: ServerResponse): void 
   });
 }
 
-export async function handleAdminSetup(req: AdminRequest, res: ServerResponse): Promise<void> {
+/**
+ * @param {import('node:http').IncomingMessage & { body?: unknown; ip?: string }} req
+ * @param {import('node:http').ServerResponse} res
+ */
+export async function handleAdminSetup(req, res) {
   if (!isSameOriginOrCustomHeader(req)) {
     sendJson(res, 403, { error: 'Invalid request origin.' });
     return;
@@ -297,7 +360,11 @@ export async function handleAdminSetup(req: AdminRequest, res: ServerResponse): 
   sendJson(res, 200, { unlocked: true, mode: 'claimed' });
 }
 
-export async function handleAdminVerify(req: AdminRequest, res: ServerResponse): Promise<void> {
+/**
+ * @param {import('node:http').IncomingMessage & { body?: unknown; ip?: string }} req
+ * @param {import('node:http').ServerResponse} res
+ */
+export async function handleAdminVerify(req, res) {
   if (!isSameOriginOrCustomHeader(req)) {
     sendJson(res, 403, { error: 'Invalid request origin.' });
     return;
@@ -339,7 +406,11 @@ export async function handleAdminVerify(req: AdminRequest, res: ServerResponse):
   sendJson(res, 200, { unlocked: true });
 }
 
-export function handleAdminLogout(req: AdminRequest, res: ServerResponse): void {
+/**
+ * @param {import('node:http').IncomingMessage & { body?: unknown; ip?: string }} req
+ * @param {import('node:http').ServerResponse} res
+ */
+export function handleAdminLogout(req, res) {
   if (!isSameOriginOrCustomHeader(req)) {
     sendJson(res, 403, { error: 'Invalid request origin.' });
     return;

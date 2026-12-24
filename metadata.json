@@ -1,0 +1,6 @@
+{
+  "name": "Blush & Bloom",
+  "description": "Flowers That Last, Memories That Bloom. Handcrafted pipe-cleaner flower bouquets, custom floral arrangements, and effortless WhatsApp ordering.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

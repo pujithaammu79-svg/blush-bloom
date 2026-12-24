@@ -1,0 +1,440 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "A handcrafted pipe-cleaner flower bouquet listed in the Blush & Bloom catalog.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Display name of the bouquet."
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference ID of the category document."
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Denormalized category label for display."
+        },
+        "shortDescription": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 220,
+          "description": "Brief description shown on product cards."
+        },
+        "fullDescription": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Detailed description shown on the product detail drawer."
+        },
+        "price": {
+          "type": "number",
+          "description": "Optional numeric price (0 if price on request)."
+        },
+        "priceLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional formatted label such as 'Starting at ₹599' or empty when numeric price is used."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Primary product image URL (empty string until uploaded)."
+        },
+        "galleryUrls": {
+          "type": "array",
+          "description": "Optional additional bouquet image URLs (max 5)."
+        },
+        "stemsInfo": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional note on flower stems or size."
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether the product is highlighted on the storefront."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Whether the bouquet is currently available to order."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display ordering index."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification."
+        }
+      },
+      "required": [
+        "name",
+        "categoryId",
+        "categoryName",
+        "shortDescription",
+        "fullDescription",
+        "price",
+        "priceLabel",
+        "imageUrl",
+        "galleryUrls",
+        "stemsInfo",
+        "featured",
+        "available",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Bouquet category used to organize the storefront collection.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Category display name."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "URL-friendly slug."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Short category description."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Ordering weight."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "slug", "description", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Photograph featured in the editorial masonry gallery.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "categoryName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["portrait", "square", "landscape"]
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "caption", "categoryName", "imageUrl", "aspectRatio", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Testimonial": {
+      "title": "Testimonial",
+      "description": "Customer love note displayed in the testimonial carousel.",
+      "type": "object",
+      "properties": {
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "review": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 800
+        },
+        "rating": {
+          "type": "number"
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "occasion": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["customerName", "review", "rating", "photoUrl", "occasion", "isSample", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "CustomRequest": {
+      "title": "CustomRequest",
+      "description": "Customer-submitted custom bouquet request (contains PII; admin-only read).",
+      "type": "object",
+      "properties": {
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 25
+        },
+        "bouquetType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "preferredFlowers": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "preferredColours": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "occasion": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "additionalRequirements": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "contacted", "in_progress", "completed", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "customerName",
+        "whatsappNumber",
+        "bouquetType",
+        "preferredFlowers",
+        "preferredColours",
+        "quantity",
+        "occasion",
+        "additionalRequirements",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "General customer enquiry submitted via the Contact form (contains PII; admin-only read).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "replied", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "email", "phone", "message", "status", "createdAt", "updatedAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Configurable public storefront contact info, social handles, and editorial photo slots.",
+      "type": "object",
+      "properties": {
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 25
+        },
+        "instagramUsername": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "businessEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "businessLocation": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "currencySymbol": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "heroImages": {
+          "type": "array",
+          "description": "Up to 3 editorial hero bouquet photograph URLs."
+        },
+        "aboutImages": {
+          "type": "array",
+          "description": "Up to 2 creator/crafting process photograph URLs."
+        },
+        "instagramImages": {
+          "type": "array",
+          "description": "Up to 6 Instagram feed showcase photograph URLs."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "whatsappNumber",
+        "instagramUsername",
+        "businessEmail",
+        "businessLocation",
+        "currencySymbol",
+        "heroImages",
+        "aboutImages",
+        "instagramImages",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized administrator registry entry.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "note", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly readable catalog of handmade pipe-cleaner bouquets; admin-managed writes."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Bouquet categories displayed in the collection filter bar; admin-managed writes."
+    },
+    "/gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Masonry gallery images of finished bouquets; admin-managed writes."
+    },
+    "/testimonials/{testimonialId}": {
+      "schema": { "$ref": "#/entities/Testimonial" },
+      "description": "Customer reviews and clearly labeled placeholders; admin-managed writes."
+    },
+    "/customRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/CustomRequest" },
+      "description": "Custom bouquet requests containing customer PII; public create-only, admin read/update/delete."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Contact form enquiries containing customer PII; public create-only, admin read/update/delete."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Public store configuration document ('store'); admin-managed writes."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role allowlist managed exclusively by the verified super-admin."
+    }
+  }
+}

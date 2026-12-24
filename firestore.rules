@@ -1,0 +1,327 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'pujitha.ammu79@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSuperAdmin()
+        || (isSignedIn() && request.auth.token.email_verified == true
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen
+        && (val.size() == 0 || val.matches('^https://.*') || val.matches('^http://.*') || val.matches('^/assets/.*'));
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 1000));
+    }
+
+    // --- Validation Blueprints (no existing() or diff() inside) ---
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'slug', 'description', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'slug', 'description', 'sortOrder', 'createdAt', 'updatedAt'])
+        && isBoundedString(data.name, 2, 60)
+        && isBoundedString(data.slug, 2, 60)
+        && data.slug.matches('^[a-z0-9\\-]+$')
+        && isBoundedString(data.description, 0, 240)
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'name', 'categoryId', 'categoryName', 'shortDescription', 'fullDescription',
+          'price', 'priceLabel', 'imageUrl', 'galleryUrls', 'stemsInfo',
+          'featured', 'available', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'categoryId', 'categoryName', 'shortDescription', 'fullDescription',
+          'price', 'priceLabel', 'imageUrl', 'galleryUrls', 'stemsInfo',
+          'featured', 'available', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(data.name, 2, 100)
+        && isValidId(data.categoryId)
+        && isBoundedString(data.categoryName, 2, 60)
+        && isBoundedString(data.shortDescription, 2, 220)
+        && isBoundedString(data.fullDescription, 0, 2000)
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && isBoundedString(data.priceLabel, 0, 40)
+        && isValidOptionalUrl(data.imageUrl, 1000)
+        && isValidStringArray(data.galleryUrls, 5)
+        && isBoundedString(data.stemsInfo, 0, 120)
+        && data.featured is bool
+        && data.available is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll([
+          'title', 'caption', 'categoryName', 'imageUrl', 'aspectRatio', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'caption', 'categoryName', 'imageUrl', 'aspectRatio', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(data.title, 1, 100)
+        && isBoundedString(data.caption, 0, 260)
+        && isBoundedString(data.categoryName, 0, 60)
+        && isValidOptionalUrl(data.imageUrl, 1000)
+        && data.aspectRatio in ['portrait', 'square', 'landscape']
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTestimonial(data) {
+      return data.keys().hasAll([
+          'customerName', 'review', 'rating', 'photoUrl', 'occasion', 'isSample', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerName', 'review', 'rating', 'photoUrl', 'occasion', 'isSample', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(data.customerName, 2, 80)
+        && isBoundedString(data.review, 5, 800)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && isValidOptionalUrl(data.photoUrl, 1000)
+        && isBoundedString(data.occasion, 0, 80)
+        && data.isSample is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomRequest(data) {
+      return data.keys().hasAll([
+          'customerName', 'whatsappNumber', 'bouquetType', 'preferredFlowers',
+          'preferredColours', 'quantity', 'occasion', 'additionalRequirements',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerName', 'whatsappNumber', 'bouquetType', 'preferredFlowers',
+          'preferredColours', 'quantity', 'occasion', 'additionalRequirements',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(data.customerName, 2, 100)
+        && isBoundedString(data.whatsappNumber, 7, 25)
+        && isBoundedString(data.bouquetType, 2, 80)
+        && isBoundedString(data.preferredFlowers, 2, 200)
+        && isBoundedString(data.preferredColours, 2, 200)
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 100
+        && isBoundedString(data.occasion, 2, 120)
+        && isBoundedString(data.additionalRequirements, 0, 1000)
+        && data.status in ['new', 'contacted', 'in_progress', 'completed', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll(['name', 'email', 'phone', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isBoundedString(data.name, 2, 100)
+        && isBoundedString(data.email, 0, 160)
+        && isBoundedString(data.phone, 0, 30)
+        && isBoundedString(data.message, 5, 1500)
+        && data.status in ['new', 'replied', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreSettings(data) {
+      return data.keys().hasAll([
+          'whatsappNumber', 'instagramUsername', 'businessEmail', 'businessLocation',
+          'currencySymbol', 'heroImages', 'aboutImages', 'instagramImages', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'whatsappNumber', 'instagramUsername', 'businessEmail', 'businessLocation',
+          'currencySymbol', 'heroImages', 'aboutImages', 'instagramImages', 'updatedAt'
+        ])
+        && isBoundedString(data.whatsappNumber, 0, 25)
+        && isBoundedString(data.instagramUsername, 0, 60)
+        && isBoundedString(data.businessEmail, 0, 160)
+        && isBoundedString(data.businessLocation, 0, 160)
+        && isBoundedString(data.currencySymbol, 0, 8)
+        && isValidStringArray(data.heroImages, 3)
+        && isValidStringArray(data.aboutImages, 2)
+        && isValidStringArray(data.instagramImages, 6)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'note', 'createdAt'])
+        && data.keys().hasOnly(['email', 'note', 'createdAt'])
+        && isBoundedString(data.email, 3, 160)
+        && isBoundedString(data.note, 0, 200)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Categories: public catalog read (queried with sortOrder >= 0), admin-only write
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if resource.data.sortOrder >= 0;
+      allow create: if isAdmin() && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidCategory(incoming()) && isAdmin() && isValidId(categoryId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'sortOrder', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // Products: public catalog read (queried with sortOrder >= 0), admin-only write
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if resource.data.sortOrder >= 0;
+      allow create: if isAdmin() && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
+      allow update: if isValidProduct(incoming()) && isAdmin() && isValidId(productId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/categories/$(incoming().categoryId))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'categoryId', 'categoryName', 'shortDescription', 'fullDescription',
+          'price', 'priceLabel', 'imageUrl', 'galleryUrls', 'stemsInfo',
+          'featured', 'available', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Gallery: public read (queried with sortOrder >= 0), admin-only write
+    match /gallery/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if resource.data.sortOrder >= 0;
+      allow create: if isAdmin() && isValidId(itemId)
+        && isValidGalleryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidGalleryItem(incoming()) && isAdmin() && isValidId(itemId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'caption', 'categoryName', 'imageUrl', 'aspectRatio', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // Testimonials: public read (queried with sortOrder >= 0), admin-only write
+    match /testimonials/{testimonialId} {
+      allow get: if isValidId(testimonialId);
+      allow list: if resource.data.sortOrder >= 0;
+      allow create: if isAdmin() && isValidId(testimonialId)
+        && isValidTestimonial(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidTestimonial(incoming()) && isAdmin() && isValidId(testimonialId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerName', 'review', 'rating', 'photoUrl', 'occasion', 'isSample', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(testimonialId);
+    }
+
+    // Custom Bouquet Requests (contains PII): public create-only ('new' status), admin read/update/delete
+    match /customRequests/{requestId} {
+      allow get: if isValidId(requestId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(requestId)
+        && isValidCustomRequest(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidCustomRequest(incoming()) && isAdmin() && isValidId(requestId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Contact Enquiries (contains PII): public create-only ('new' status), admin read/update/delete
+    match /enquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidEnquiry(incoming()) && isAdmin() && isValidId(enquiryId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(enquiryId);
+    }
+
+    // Store Settings: public get on 'store', admin write
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'store';
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(settingId) && settingId == 'store'
+        && isValidStoreSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidStoreSettings(incoming()) && isAdmin() && isValidId(settingId) && settingId == 'store'
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'whatsappNumber', 'instagramUsername', 'businessEmail', 'businessLocation',
+          'currencySymbol', 'heroImages', 'aboutImages', 'instagramImages', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Admins registry: owner can check self doc; super-admin manages list
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isSuperAdmin() || (isSignedIn() && request.auth.uid == adminId));
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidAdminRecord(incoming()) && isSuperAdmin() && isValidId(adminId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'note']);
+      allow delete: if isSuperAdmin() && isValidId(adminId);
+    }
+  }
+}

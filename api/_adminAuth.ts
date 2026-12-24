@@ -29,7 +29,14 @@ let cachedEnvHash: { source: string; record: PasswordRecord } | null = null;
 const attemptBuckets = new Map<string, { count: number; resetAt: number }>();
 
 export function getEnvPasscode(): string {
-  return (process.env.ADMIN_PORTAL_PASSWORD || '').trim();
+  const raw = (process.env.ADMIN_PORTAL_PASSWORD || '').trim();
+  if (
+    raw.length >= 2 &&
+    ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")))
+  ) {
+    return raw.slice(1, -1).trim();
+  }
+  return raw;
 }
 
 function getSessionSecret(): string {
@@ -205,6 +212,10 @@ export async function readJsonBody(req: AdminRequest): Promise<Record<string, un
     } catch {
       return {};
     }
+  }
+
+  if (req.readableEnded) {
+    return {};
   }
 
   return await new Promise((resolve) => {

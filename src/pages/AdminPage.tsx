@@ -10,6 +10,8 @@ import {
   ArrowLeft,
   Bell,
   BellRing,
+  Eye,
+  EyeOff,
   FolderOpen,
   Image,
   LayoutDashboard,
@@ -107,6 +109,8 @@ export function AdminPage() {
   const [gateLoading, setGateLoading] = useState(true);
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [gateSubmitting, setGateSubmitting] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
 
@@ -133,8 +137,15 @@ export function AdminPage() {
       .then((status) => {
         if (active) setGateStatus(status);
       })
-      .catch(() => {
-        if (active) setGateStatus({ configured: true, mode: 'env', unlocked: false });
+      .catch((err) => {
+        if (active) {
+          setGateStatus({ configured: true, mode: 'env', unlocked: false });
+          setGateError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to reach the admin authentication API.'
+          );
+        }
       })
       .finally(() => {
         if (active) setGateLoading(false);
@@ -268,6 +279,7 @@ export function AdminPage() {
       await unlockOrderAudio();
       await verifyAdminPassword(passwordInput);
       setPasswordInput('');
+      setShowPassword(false);
       setGateStatus((prev) =>
         prev ? { ...prev, unlocked: true } : { configured: true, mode: 'env', unlocked: true }
       );
@@ -295,6 +307,8 @@ export function AdminPage() {
       await setupAdminPassword(passwordInput);
       setPasswordInput('');
       setConfirmPasswordInput('');
+      setShowPassword(false);
+      setShowConfirmPassword(false);
       setGateStatus({ configured: true, mode: 'claimed', unlocked: true });
     } catch (err) {
       setGateError(err instanceof Error ? err.message : 'Could not save password.');
@@ -376,17 +390,28 @@ export function AdminPage() {
               <label htmlFor="admin-passcode" className="block text-xs font-medium mb-1.5">
                 {isFirstRunSetup ? 'Choose Admin Password' : 'Admin Password'}
               </label>
-              <input
-                id="admin-passcode"
-                type="password"
-                required
-                autoFocus
-                autoComplete={isFirstRunSetup ? 'new-password' : 'current-password'}
-                placeholder="Enter password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                className="w-full rounded-xl bg-[#FFF8F3] dark:bg-[#1E1519] border border-[#45343A]/15 dark:border-[#F7ECEE]/15 px-4 py-3 text-sm focus:border-[#C98294] focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  id="admin-passcode"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoFocus
+                  autoComplete={isFirstRunSetup ? 'new-password' : 'current-password'}
+                  placeholder="Enter password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  className="w-full rounded-xl bg-[#FFF8F3] dark:bg-[#1E1519] border border-[#45343A]/15 dark:border-[#F7ECEE]/15 pl-4 pr-11 py-3 text-sm focus:border-[#C98294] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 flex items-center justify-center w-11 text-[#45343A]/55 dark:text-[#F7ECEE]/55 hover:text-[#A95F73] dark:hover:text-[#F8DDE3] transition-colors cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             {isFirstRunSetup && (
@@ -394,16 +419,27 @@ export function AdminPage() {
                 <label htmlFor="admin-passcode-confirm" className="block text-xs font-medium mb-1.5">
                   Confirm Password
                 </label>
-                <input
-                  id="admin-passcode-confirm"
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  placeholder="Re-enter password"
-                  value={confirmPasswordInput}
-                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                  className="w-full rounded-xl bg-[#FFF8F3] dark:bg-[#1E1519] border border-[#45343A]/15 dark:border-[#F7ECEE]/15 px-4 py-3 text-sm focus:border-[#C98294] focus:outline-none"
-                />
+                <div className="relative">
+                  <input
+                    id="admin-passcode-confirm"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="new-password"
+                    placeholder="Re-enter password"
+                    value={confirmPasswordInput}
+                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    className="w-full rounded-xl bg-[#FFF8F3] dark:bg-[#1E1519] border border-[#45343A]/15 dark:border-[#F7ECEE]/15 pl-4 pr-11 py-3 text-sm focus:border-[#C98294] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                    className="absolute inset-y-0 right-0 flex items-center justify-center w-11 text-[#45343A]/55 dark:text-[#F7ECEE]/55 hover:text-[#A95F73] dark:hover:text-[#F8DDE3] transition-colors cursor-pointer"
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             )}
 

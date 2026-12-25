@@ -1,24 +1,16 @@
 import crypto from 'node:crypto';
 
 export const COOKIE_NAME = 'bb_admin_session';
-const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
+// Maximum persistent cookie lifetime allowed by modern browsers (400 days)
+const MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
 const MAX_BODY_BYTES = 64 * 1024;
-const MAX_ATTEMPTS = 12;
-const WINDOW_MS = 5 * 60 * 1000;
 
 // Fallback in-memory secret only when neither ADMIN_SESSION_SECRET nor ADMIN_PORTAL_PASSWORD is set.
 const ephemeralSecret = crypto.randomBytes(32).toString('hex');
 
-// One-time claimed fallback hash (scrypt) when ADMIN_PORTAL_PASSWORD is not configured yet.
-/** @type {{ salt: string; hash: string } | null} */
-let claimedPasswordRecord = null;
-
 // Cached hash of ADMIN_PORTAL_PASSWORD to avoid redundant scrypt derivations per request.
 /** @type {{ source: string; record: { salt: string; hash: string } } | null} */
 let cachedEnvHash = null;
-
-/** @type {Map<string, { count: number; resetAt: number }>} */
-const attemptBuckets = new Map();
 
 export function getEnvPasscode() {
   const raw = (process.env.ADMIN_PORTAL_PASSWORD || '').trim();
@@ -35,7 +27,7 @@ function getSessionSecret() {
   const explicit = (process.env.ADMIN_SESSION_SECRET || '').trim();
   if (explicit.length >= 16) return explicit;
 
-  // Derive a stable signing key from ADMIN_PORTAL_PASSWORD so 1-year session cookies
+  // Derive a stable signing key from ADMIN_PORTAL_PASSWORD so persistent session cookies
   // survive serverless cold starts and server restarts without logging the owner out.
   const envPass = getEnvPasscode();
   if (envPass.length > 0) {
@@ -157,9 +149,10 @@ function isSecureRequest(req) {
  */
 export function setSessionCookie(req, res, token) {
   const securityFlags = isSecureRequest(req) ? 'Secure; SameSite=None; Partitioned' : 'SameSite=Lax';
+  const expiresAt = new Date(Date.now() + MAX_AGE_SECONDS * 1000).toUTCString();
   res.setHeader(
     'Set-Cookie',
-    `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${ONE_YEAR_SECONDS}; HttpOnly; ${securityFlags}`
+    `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${MAX_AGE_SECONDS}; Expires=${expiresAt}; HttpOnly; ${securityFlags}`
   );
 }
 
@@ -171,7 +164,7 @@ export function clearSessionCookie(req, res) {
   const securityFlags = isSecureRequest(req) ? 'Secure; SameSite=None; Partitioned' : 'SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
-    `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; ${securityFlags}`
+    `${COOKIE_NAME}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; ${securityFlags}`
   );
 }
 
@@ -194,39 +187,6 @@ export function isSameOriginOrCustomHeader(req) {
   } catch {
     return false;
   }
-}
-
-/**
- * @param {import('node:http').IncomingMessage & { ip?: string }} req
- * @returns {string}
- */
-export function getClientKey(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  const firstHop = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
-  return firstHop || req.ip || req.socket?.remoteAddress || 'unknown';
-}
-
-/**
- * @param {string} key
- * @returns {boolean}
- */
-export function checkRateLimit(key) {
-  const now = Date.now();
-  const bucket = attemptBuckets.get(key);
-  if (!bucket || now > bucket.resetAt) {
-    attemptBuckets.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return true;
-  }
-  if (bucket.count >= MAX_ATTEMPTS) return false;
-  bucket.count += 1;
-  return true;
-}
-
-/**
- * @param {string} key
- */
-export function clearRateLimit(key) {
-  attemptBuckets.delete(key);
 }
 
 /**
@@ -310,54 +270,36 @@ export async function readJsonBody(req) {
   });
 }
 
-/** @returns {'env' | 'claimed' | 'unset'} */
-export function getAdminGateMode() {
-  if (getEnvPasscode().length > 0) return 'env';
-  return claimedPasswordRecord ? 'claimed' : 'unset';
-}
-
 /**
  * @param {import('node:http').IncomingMessage & { body?: unknown; ip?: string }} req
  * @param {import('node:http').ServerResponse} res
  */
 export function handleAdminStatus(req, res) {
-  const mode = getAdminGateMode();
+  const configured = getEnvPasscode().length > 0;
   const token = readCookie(req, COOKIE_NAME);
   const unlocked = verifySessionToken(token);
+
+  // Slide the persistent cookie forward whenever the session is active so it stays
+  // logged in until the owner manually signs out.
+  if (unlocked) {
+    setSessionCookie(req, res, signSessionToken());
+  }
+
   sendJson(res, 200, {
-    configured: mode !== 'unset',
-    mode,
+    configured,
+    mode: configured ? 'env' : 'unset',
     unlocked,
   });
 }
 
 /**
+ * Kept for backwards compatibility with any cached client calling /api/admin/setup.
+ * Delegates straight to password verification—never claims or locks the password.
  * @param {import('node:http').IncomingMessage & { body?: unknown; ip?: string }} req
  * @param {import('node:http').ServerResponse} res
  */
 export async function handleAdminSetup(req, res) {
-  if (!isSameOriginOrCustomHeader(req)) {
-    sendJson(res, 403, { error: 'Invalid request origin.' });
-    return;
-  }
-  if (getEnvPasscode().length > 0) {
-    sendJson(res, 409, { error: 'Admin password is already configured on the server.' });
-    return;
-  }
-  if (claimedPasswordRecord) {
-    sendJson(res, 409, { error: 'Admin password has already been claimed.' });
-    return;
-  }
-  const body = await readJsonBody(req);
-  const password = typeof body.password === 'string' ? body.password.trim() : '';
-  if (password.length < 6 || password.length > 128) {
-    sendJson(res, 400, { error: 'Password must be between 6 and 128 characters.' });
-    return;
-  }
-
-  claimedPasswordRecord = hashPassword(password);
-  setSessionCookie(req, res, signSessionToken());
-  sendJson(res, 200, { unlocked: true, mode: 'claimed' });
+  await handleAdminVerify(req, res);
 }
 
 /**
@@ -369,13 +311,6 @@ export async function handleAdminVerify(req, res) {
     sendJson(res, 403, { error: 'Invalid request origin.' });
     return;
   }
-  const clientKey = getClientKey(req);
-  if (!checkRateLimit(clientKey)) {
-    sendJson(res, 429, {
-      error: 'Too many attempts. Please wait a few minutes and try again.',
-    });
-    return;
-  }
 
   const body = await readJsonBody(req);
   const password = typeof body.password === 'string' ? body.password.trim() : '';
@@ -385,23 +320,20 @@ export async function handleAdminVerify(req, res) {
   }
 
   const envPass = getEnvPasscode();
-  let ok = false;
-
-  if (envPass.length > 0) {
-    ok = verifyPasswordAgainstRecord(password, getEnvPasswordRecord(envPass));
-  } else if (claimedPasswordRecord) {
-    ok = verifyPasswordAgainstRecord(password, claimedPasswordRecord);
-  } else {
-    sendJson(res, 409, { error: 'Admin password is not configured yet.', mode: 'unset' });
+  if (!envPass) {
+    sendJson(res, 503, {
+      error:
+        'ADMIN_PORTAL_PASSWORD is not set on the server yet. Add it in Environment Variables / Secrets and redeploy.',
+    });
     return;
   }
 
+  const ok = verifyPasswordAgainstRecord(password, getEnvPasswordRecord(envPass));
   if (!ok) {
     sendJson(res, 401, { error: 'Incorrect password. Please try again.' });
     return;
   }
 
-  clearRateLimit(clientKey);
   setSessionCookie(req, res, signSessionToken());
   sendJson(res, 200, { unlocked: true });
 }

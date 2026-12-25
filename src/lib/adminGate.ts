@@ -1,6 +1,6 @@
 export interface AdminGateStatus {
   configured: boolean;
-  mode: 'env' | 'claimed' | 'unset';
+  mode: 'env' | 'unset';
   unlocked: boolean;
 }
 
@@ -26,31 +26,6 @@ export async function fetchAdminGateStatus(): Promise<AdminGateStatus> {
     );
   }
   return (await res.json()) as AdminGateStatus;
-}
-
-export async function setupAdminPassword(
-  password: string
-): Promise<{ unlocked: boolean; mode: string }> {
-  const res = await fetch('/api/admin/setup', {
-    method: 'POST',
-    credentials: 'include',
-    headers: BASE_HEADERS,
-    body: JSON.stringify({ password }),
-  });
-  if (!isJsonResponse(res)) {
-    throw new Error(
-      'Admin authentication API returned an unexpected response. Please redeploy on Vercel.'
-    );
-  }
-  const data = (await res.json().catch(() => ({}))) as {
-    error?: string;
-    unlocked?: boolean;
-    mode?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.error || 'Could not set admin password.');
-  }
-  return { unlocked: Boolean(data.unlocked), mode: data.mode || 'claimed' };
 }
 
 export async function verifyAdminPassword(password: string): Promise<{ unlocked: boolean }> {

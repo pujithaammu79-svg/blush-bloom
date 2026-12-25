@@ -41,10 +41,8 @@ import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { useTheme } from '../context/ThemeContext';
 import {
-  AdminGateStatus,
   fetchAdminGateStatus,
   logoutAdminGate,
-  setupAdminPassword,
   verifyAdminPassword,
 } from '../lib/adminGate';
 import {
@@ -104,13 +102,24 @@ export function AdminPage() {
     refreshStore,
   } = useStore();
 
-  // Server-side Admin Passcode Gate state
-  const [gateStatus, setGateStatus] = useState<AdminGateStatus | null>(null);
-  const [gateLoading, setGateLoading] = useState(true);
+  // Persistent server-verified Admin Password Gate state (stays logged in until manual Sign Out)
+  const ADMIN_UNLOCK_KEY = 'bb_admin_unlocked';
+  const [gateUnlocked, setGateUnlocked] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ADMIN_UNLOCK_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [gateLoading, setGateLoading] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ADMIN_UNLOCK_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [passwordInput, setPasswordInput] = useState('');
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [gateSubmitting, setGateSubmitting] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
 
@@ -130,22 +139,21 @@ export function AdminPage() {
   const [incomingOrderAlert, setIncomingOrderAlert] = useState<CustomRequest | null>(null);
   const seenOrderIdsRef = useRef<Set<string> | null>(null);
 
-  // Load passcode gate session on mount
+  // Check & slide persistent session cookie on mount without logging out already-logged-in devices
   useEffect(() => {
     let active = true;
     fetchAdminGateStatus()
       .then((status) => {
-        if (active) setGateStatus(status);
-      })
-      .catch((err) => {
-        if (active) {
-          setGateStatus({ configured: true, mode: 'env', unlocked: false });
-          setGateError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to reach the admin authentication API.'
-          );
+        if (!active) return;
+        if (status.unlocked) {
+          setGateUnlocked(true);
+          try {
+            window.localStorage.setItem(ADMIN_UNLOCK_KEY, '1');
+          } catch {}
         }
+      })
+      .catch(() => {
+        // Keep existing local session state if offline or temporarily unreachable
       })
       .finally(() => {
         if (active) setGateLoading(false);
@@ -221,7 +229,7 @@ export function AdminPage() {
 
   // Real-time Firestore listener for incoming orders
   useEffect(() => {
-    if (!authReady || !isAdmin || !gateStatus?.unlocked) {
+    if (!authReady || !isAdmin || !gateUnlocked) {
       seenOrderIdsRef.current = null;
       return;
     }
@@ -265,13 +273,13 @@ export function AdminPage() {
     return () => {
       unsubscribe();
     };
-  }, [authReady, isAdmin, gateStatus?.unlocked, loadPrivateData, triggerOrderAlert]);
+  }, [authReady, isAdmin, gateUnlocked, loadPrivateData, triggerOrderAlert]);
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setGateError(null);
     if (!passwordInput.trim()) {
-      setGateError('Please enter the password.');
+      setGateError('Please enter the admin password.');
       return;
     }
     setGateSubmitting(true);
@@ -280,9 +288,10 @@ export function AdminPage() {
       await verifyAdminPassword(passwordInput);
       setPasswordInput('');
       setShowPassword(false);
-      setGateStatus((prev) =>
-        prev ? { ...prev, unlocked: true } : { configured: true, mode: 'env', unlocked: true }
-      );
+      setGateUnlocked(true);
+      try {
+        window.localStorage.setItem(ADMIN_UNLOCK_KEY, '1');
+      } catch {}
     } catch (err) {
       setGateError(err instanceof Error ? err.message : 'Incorrect password.');
     } finally {
@@ -290,38 +299,14 @@ export function AdminPage() {
     }
   };
 
-  const handleSetupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGateError(null);
-    if (passwordInput.trim().length < 6) {
-      setGateError('Please choose a password with at least 6 characters.');
-      return;
-    }
-    if (passwordInput !== confirmPasswordInput) {
-      setGateError('Passwords do not match.');
-      return;
-    }
-    setGateSubmitting(true);
-    try {
-      await unlockOrderAudio();
-      await setupAdminPassword(passwordInput);
-      setPasswordInput('');
-      setConfirmPasswordInput('');
-      setShowPassword(false);
-      setShowConfirmPassword(false);
-      setGateStatus({ configured: true, mode: 'claimed', unlocked: true });
-    } catch (err) {
-      setGateError(err instanceof Error ? err.message : 'Could not save password.');
-    } finally {
-      setGateSubmitting(false);
-    }
-  };
-
   const handleManualLogout = async () => {
     handleStopRing();
+    try {
+      window.localStorage.removeItem(ADMIN_UNLOCK_KEY);
+    } catch {}
+    setGateUnlocked(false);
     await logoutAdminGate();
     await logout();
-    setGateStatus((prev) => (prev ? { ...prev, unlocked: false } : null));
   };
 
   const handleRefreshAll = async () => {
@@ -355,9 +340,8 @@ export function AdminPage() {
     );
   }
 
-  // Step 1: Server-Verified Admin Password Gate (persists until manual Sign Out)
-  if (!gateStatus?.unlocked) {
-    const isFirstRunSetup = gateStatus?.mode === 'unset';
+  // Step 1: Single Admin Password Login (stays logged in until manual Sign Out)
+  if (!gateUnlocked) {
     return (
       <div className="min-h-screen flex items-center justify-center px-5 py-10 bg-gradient-to-b from-[#F8DDE3]/55 to-[#FFF8F3] dark:from-[#2A1C23] dark:to-[#1B1317] text-[#45343A] dark:text-[#F7ECEE]">
         <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#261C21] p-8 sm:p-10 shadow-[0_24px_60px_-28px_rgba(69,52,58,0.28)] space-y-6">
@@ -366,14 +350,13 @@ export function AdminPage() {
             <span className="font-display text-3xl font-semibold">Blush &amp; Bloom</span>
             <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#A95F73] dark:text-[#D99AA9]">
               <Lock className="w-3.5 h-3.5" />
-              <span>{isFirstRunSetup ? 'Set Up Admin Password' : 'Owner Admin Lock'}</span>
+              <span>Owner Admin Lock</span>
             </p>
           </div>
 
           <p className="text-sm text-center text-[#45343A]/72 dark:text-[#F7ECEE]/72">
-            {isFirstRunSetup
-              ? 'Create your admin panel password once to protect the portal. Once unlocked, this device stays logged in until you manually sign out.'
-              : 'Enter the owner password to open the Blush & Bloom Admin Panel. Once logged in, you stay signed in until you manually log out.'}
+            Enter the admin password to open the Blush &amp; Bloom Admin Panel. Once logged in, you
+            stay signed in until you manually tap Sign Out.
           </p>
 
           {gateError && (
@@ -382,13 +365,10 @@ export function AdminPage() {
             </p>
           )}
 
-          <form
-            onSubmit={isFirstRunSetup ? handleSetupSubmit : handleUnlockSubmit}
-            className="space-y-4"
-          >
+          <form onSubmit={handleUnlockSubmit} className="space-y-4">
             <div>
               <label htmlFor="admin-passcode" className="block text-xs font-medium mb-1.5">
-                {isFirstRunSetup ? 'Choose Admin Password' : 'Admin Password'}
+                Admin Password
               </label>
               <div className="relative">
                 <input
@@ -396,7 +376,7 @@ export function AdminPage() {
                   type={showPassword ? 'text' : 'password'}
                   required
                   autoFocus
-                  autoComplete={isFirstRunSetup ? 'new-password' : 'current-password'}
+                  autoComplete="current-password"
                   placeholder="Enter password"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
@@ -414,42 +394,13 @@ export function AdminPage() {
               </div>
             </div>
 
-            {isFirstRunSetup && (
-              <div>
-                <label htmlFor="admin-passcode-confirm" className="block text-xs font-medium mb-1.5">
-                  Confirm Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="admin-passcode-confirm"
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
-                    autoComplete="new-password"
-                    placeholder="Re-enter password"
-                    value={confirmPasswordInput}
-                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                    className="w-full rounded-xl bg-[#FFF8F3] dark:bg-[#1E1519] border border-[#45343A]/15 dark:border-[#F7ECEE]/15 pl-4 pr-11 py-3 text-sm focus:border-[#C98294] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword((prev) => !prev)}
-                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                    title={showConfirmPassword ? 'Hide password' : 'Show password'}
-                    className="absolute inset-y-0 right-0 flex items-center justify-center w-11 text-[#45343A]/55 dark:text-[#F7ECEE]/55 hover:text-[#A95F73] dark:hover:text-[#F8DDE3] transition-colors cursor-pointer"
-                  >
-                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-            )}
-
             <button
               type="submit"
               disabled={gateSubmitting}
               className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-full bg-[#C98294] hover:bg-[#A95F73] disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer"
             >
               {gateSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{isFirstRunSetup ? 'Set Password & Open Admin' : 'Unlock Admin Panel'}</span>
+              <span>Unlock Admin Panel</span>
             </button>
           </form>
 

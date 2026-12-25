@@ -12,15 +12,43 @@ const ephemeralSecret = crypto.randomBytes(32).toString('hex');
 /** @type {{ source: string; record: { salt: string; hash: string } } | null} */
 let cachedEnvHash = null;
 
-export function getEnvPasscode() {
-  const raw = (process.env.ADMIN_PORTAL_PASSWORD || '').trim();
+const ACCEPTED_ENV_KEYS = new Set([
+  'adminportalpassword',
+  'adminportalpasscode',
+  'adminpassword',
+  'adminpasscode',
+]);
+
+function stripWrappingQuotes(value) {
+  const trimmed = value.trim();
   if (
-    raw.length >= 2 &&
-    ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")))
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
   ) {
-    return raw.slice(1, -1).trim();
+    return trimmed.slice(1, -1).trim();
   }
-  return raw;
+  return trimmed;
+}
+
+export function getEnvPasscode() {
+  const direct = process.env.ADMIN_PORTAL_PASSWORD;
+  if (typeof direct === 'string' && stripWrappingQuotes(direct).length > 0) {
+    return stripWrappingQuotes(direct);
+  }
+
+  // Fallback: match case-insensitive / trimmed variants (e.g. admin_portal_password, ADMIN_PASSWORD)
+  for (const key of Object.keys(process.env)) {
+    const normalized = key.trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (!ACCEPTED_ENV_KEYS.has(normalized)) continue;
+    const val = process.env[key];
+    if (typeof val === 'string') {
+      const cleaned = stripWrappingQuotes(val);
+      if (cleaned.length > 0) return cleaned;
+    }
+  }
+
+  return '';
 }
 
 function getSessionSecret() {
@@ -321,9 +349,9 @@ export async function handleAdminVerify(req, res) {
 
   const envPass = getEnvPasscode();
   if (!envPass) {
+    const platform = process.env.VERCEL === '1' ? 'Vercel' : 'this server';
     sendJson(res, 503, {
-      error:
-        'ADMIN_PORTAL_PASSWORD is not set on the server yet. Add it in Environment Variables / Secrets and redeploy.',
+      error: `ADMIN_PORTAL_PASSWORD is not available on ${platform} yet. Check that it is saved under Production and click Redeploy.`,
     });
     return;
   }
